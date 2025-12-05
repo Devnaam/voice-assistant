@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useDeepgram } from './useDeepgram';
 import { useMurfTTS } from './useMurfTTS';
 
@@ -7,12 +7,23 @@ export const useVoiceAgent = () => {
   const [response, setResponse] = useState('');
   const [latency, setLatency] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState(false);
+  const processingRef = useRef(false);
 
-  const { speak, isSpeaking } = useMurfTTS();
+  const { speak, isSpeaking, stopSpeaking } = useMurfTTS();
 
   const handleTranscript = async (text: string) => {
+    // Prevent multiple simultaneous processing
+    if (processingRef.current) {
+      console.log('⚠️ Already processing, skipping...');
+      return;
+    }
+
+    processingRef.current = true;
     setTranscript(text);
     setIsProcessing(true);
+
+    // Stop listening immediately after getting transcript
+    stopListening();
 
     try {
       // Check for emergency keywords
@@ -27,7 +38,16 @@ export const useVoiceAgent = () => {
         body: JSON.stringify({ message: text, isEmergency }),
       });
 
+      if (!chatResponse.ok) {
+        throw new Error('Chat API failed');
+      }
+
       const { response: aiResponse } = await chatResponse.json();
+      
+      if (!aiResponse) {
+        throw new Error('Empty response from AI');
+      }
+
       setResponse(aiResponse);
       console.log('🤖 AI Response:', aiResponse);
 
@@ -37,8 +57,10 @@ export const useVoiceAgent = () => {
     } catch (error) {
       console.error('❌ Voice agent error:', error);
       setResponse('Sorry, I encountered an error. Please try again.');
+      await speak('Sorry, I encountered an error. Please try again.');
     } finally {
       setIsProcessing(false);
+      processingRef.current = false;
     }
   };
 

@@ -5,6 +5,11 @@ export const useMurfTTS = () => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const speak = async (text: string): Promise<number> => {
+    if (!text || text.trim() === '') {
+      console.error('❌ Cannot speak empty text');
+      return -1;
+    }
+
     const startTime = Date.now();
     
     try {
@@ -14,14 +19,20 @@ export const useMurfTTS = () => {
       const response = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: text.trim() }),
       });
 
       if (!response.ok) {
-        throw new Error(`TTS failed: ${response.status}`);
+        const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+        throw new Error(`TTS failed: ${response.status} - ${JSON.stringify(errorData)}`);
       }
 
       const audioBlob = await response.blob();
+      
+      if (audioBlob.size === 0) {
+        throw new Error('Received empty audio blob');
+      }
+
       const audioUrl = URL.createObjectURL(audioBlob);
 
       // Play audio
@@ -31,11 +42,15 @@ export const useMurfTTS = () => {
       await new Promise((resolve, reject) => {
         audio.onended = resolve;
         audio.onerror = reject;
-        audio.play();
+        audio.play().catch(reject);
       });
 
       const latency = Date.now() - startTime;
       console.log(`⏱️ TTS Latency: ${latency}ms`);
+      
+      // Cleanup
+      URL.revokeObjectURL(audioUrl);
+      
       return latency;
     } catch (error) {
       console.error('❌ TTS Error:', error);
